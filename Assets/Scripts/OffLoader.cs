@@ -20,6 +20,9 @@ public class OffLoader : MonoBehaviour
     // Exercice 4 : calculer une normale par triangle (sinon pas de normales -> eclairage faux)
     public bool calculerNormales = true;
 
+    // Exercice 5 : nombre de faces a enlever avant l'export (0 = aucune)
+    [Min(0)] public int nbFacesASupprimer = 0;
+
     // Structure de donnees du format OFF
     public List<Vector3> sommets = new List<Vector3>();
     public List<int> triangles = new List<int>();
@@ -29,6 +32,7 @@ public class OffLoader : MonoBehaviour
         Charger(Application.dataPath + "/Off_Meshes/" + fichier + ".off");
         if (centrer) Centrer();
         if (normaliser) Normaliser();
+        if (nbFacesASupprimer > 0) SupprimerFaces(nbFacesASupprimer);
         GetComponent<MeshFilter>().mesh = ConstruireMesh();
     }
 
@@ -37,7 +41,76 @@ public class OffLoader : MonoBehaviour
         Charger(Application.dataPath + "/Off_Meshes/" + fichier + ".off");
         if (centrer) Centrer();
         if (normaliser) Normaliser();
+        if (nbFacesASupprimer > 0) SupprimerFaces(nbFacesASupprimer);
         GetComponent<MeshFilter>().mesh = ConstruireMesh();
+    }
+
+    // Exercice 5 : enleve les n premieres faces ainsi que les sommets de ces faces.
+    // Les autres faces qui utilisaient un de ces sommets disparaissent aussi (elles n'ont plus
+    // de sommet), puis on renumerote les sommets restants.
+    void SupprimerFaces(int n)
+    {
+        n = Mathf.Min(n, triangles.Count / 3);
+
+        // 1. Sommets lies aux n faces enlevees
+        bool[] sommetSupprime = new bool[sommets.Count];
+        for (int i = 0; i < n * 3; i++)
+            sommetSupprime[triangles[i]] = true;
+
+        // 2. On garde les faces suivantes qui n'utilisent aucun sommet supprime
+        List<int> trianglesGardes = new List<int>();
+        for (int i = n * 3; i < triangles.Count; i += 3)
+        {
+            int a = triangles[i], b = triangles[i + 1], c = triangles[i + 2];
+            if (!sommetSupprime[a] && !sommetSupprime[b] && !sommetSupprime[c])
+            {
+                trianglesGardes.Add(a); trianglesGardes.Add(b); trianglesGardes.Add(c);
+            }
+        }
+
+        // 3. Renumerotation : ancien indice -> nouvel indice (-1 si sommet supprime)
+        int[] nouvelIndice = new int[sommets.Count];
+        List<Vector3> sommetsGardes = new List<Vector3>();
+        for (int i = 0; i < sommets.Count; i++)
+        {
+            if (sommetSupprime[i]) nouvelIndice[i] = -1;
+            else
+            {
+                nouvelIndice[i] = sommetsGardes.Count;
+                sommetsGardes.Add(sommets[i]);
+            }
+        }
+        for (int i = 0; i < trianglesGardes.Count; i++)
+            trianglesGardes[i] = nouvelIndice[trianglesGardes[i]];
+
+        Debug.Log("Suppression : " + sommets.Count + " -> " + sommetsGardes.Count + " sommets, "
+                  + triangles.Count / 3 + " -> " + trianglesGardes.Count / 3 + " faces");
+        sommets = sommetsGardes;
+        triangles = trianglesGardes;
+    }
+
+    // Exercice 5 : ecrit le maillage courant au format OFF.
+    // A lancer depuis le menu du composant (les 3 points en haut a droite) > "Exporter OFF".
+    [ContextMenu("Exporter OFF")]
+    void Exporter()
+    {
+        string chemin = Application.dataPath + "/Off_Meshes/" + fichier + "_export.off";
+
+        using (StreamWriter w = new StreamWriter(chemin))
+        {
+            w.WriteLine("OFF");
+            w.WriteLine(sommets.Count + " " + triangles.Count / 3 + " 0");
+
+            foreach (Vector3 s in sommets)
+                w.WriteLine(s.x.ToString(CultureInfo.InvariantCulture) + " "
+                          + s.y.ToString(CultureInfo.InvariantCulture) + " "
+                          + s.z.ToString(CultureInfo.InvariantCulture));
+
+            for (int i = 0; i < triangles.Count; i += 3)
+                w.WriteLine("3 " + triangles[i] + " " + triangles[i + 1] + " " + triangles[i + 2]);
+        }
+
+        Debug.Log("Maillage exporte : " + chemin);
     }
 
     // Exercice 4 : une normale par triangle.
